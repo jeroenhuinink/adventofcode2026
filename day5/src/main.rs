@@ -1,12 +1,13 @@
-use std::error::Error;
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{self, BufRead};
+use std::str::FromStr;
 
 #[derive(Debug)]
 enum Button {
     Append(char),
-    Multiply(char),
-    Divide(char),
+    Multiply(u32),
+    Divide(u32),
     Replace(char, char),
     Oct,
     Bksp,
@@ -26,112 +27,109 @@ fn split_parts(input: &str) -> Vec<&str> {
         .collect()
 }
 
-fn from_str(s: &str) -> Result<Button, Box<dyn Error + Send + Sync>> {
-    let num = |n: &str| {
-        n.chars()
-            .next()
-            .filter(|c| n.len() == 1 && c.is_ascii_digit())
-            .ok_or_else(|| format!("invalid character in '{s}'"))
-    };
+impl FromStr for Button {
+    type Err = String;
 
-    match s {
-        "bksp" => return Ok(Button::Bksp),
-        "oct" => return Ok(Button::Oct),
-        _ => {}
-    }
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "bksp" => return Ok(Button::Bksp),
+            "oct" => return Ok(Button::Oct),
+            _ => {}
+        }
 
-    if let Some((from, to)) = s.split_once("->") {
-        Ok(Button::Replace(num(from)?, num(to)?))
-    } else if let Some(n) = s.strip_prefix('*') {
-        Ok(Button::Multiply(num(n)?))
-    } else if let Some(n) = s.strip_prefix('/') {
-        Ok(Button::Divide(num(n)?))
-    } else if !s.is_empty() {
-        Ok(Button::Append(
-            s.chars()
+        let num = |n: &str| {
+            n.chars()
                 .next()
-                .ok_or_else(|| format!("invalid character in '{s}'"))?,
-        ))
-    } else {
-        Err(format!("unknown operation: '{s}'").into())
+                .filter(|c| n.len() == 1 && c.is_ascii_digit())
+                .ok_or_else(|| format!("invalid character in '{s}'"))
+        };
+
+        if let Some((from, to)) = s.split_once("->") {
+            Ok(Button::Replace(num(from)?, num(to)?))
+        } else if let Some(n) = s.strip_prefix('*') {
+            Ok(Button::Multiply(
+                n.parse::<u32>()
+                    .map_err(|_| format!("invalid number in '{s}'"))?,
+            ))
+        } else if let Some(n) = s.strip_prefix('/') {
+            Ok(Button::Divide(
+                n.parse::<u32>()
+                    .map_err(|_| format!("invalid number in '{s}'"))?,
+            ))
+        } else if !s.is_empty() {
+            Ok(Button::Append(
+                s.chars()
+                    .next()
+                    .ok_or_else(|| format!("invalid character in '{s}'"))?,
+            ))
+        } else {
+            Err(format!("unknown operation: '{s}'"))
+        }
     }
 }
 
-fn parse_line(line: &str) -> Result<Vec<Button>, Box<dyn Error + Send + Sync>> {
-    let parts = split_parts(line);
-    let buttons: Vec<Button> = parts
-        .into_iter()
-        .map(|p| from_str(p))
-        .collect::<Result<_, _>>()?;
-    Ok(buttons)
+fn parse_line(line: &str) -> Result<Vec<Button>, String> {
+    split_parts(line).into_iter().map(str::parse).collect()
 }
 
-fn apply_button(button: &Button, value: &str) -> String {
-    match button {
-        Button::Append(c) => {
-            if value == "0" {
-                c.to_string()
-            } else {
-                format!("{}{}", value, c)
+impl Button {
+    fn apply(&self, value: &str) -> String {
+        match self {
+            Button::Append(c) => {
+                if value == "0" {
+                    c.to_string()
+                } else {
+                    format!("{value}{c}")
+                }
             }
-        }
-        Button::Multiply(c) => {
-            (value.parse::<u32>().unwrap() * c.to_digit(10).unwrap()).to_string()
-        }
-        Button::Divide(c) => (value.parse::<u32>().unwrap() / c.to_digit(10).unwrap()).to_string(),
-        Button::Replace(from, to) => value.replace(*from, &to.to_string()),
-        Button::Oct => format!("{:o}", value.parse::<u32>().unwrap()),
-        Button::Bksp => {
-            let mut chars = value.chars().collect::<Vec<_>>();
-            chars.pop();
-            if chars.is_empty() {
-                "0".to_string()
-            } else {
-                chars.into_iter().collect()
+            Button::Multiply(n) => (value.parse::<u32>().unwrap() * n).to_string(),
+            Button::Divide(n) => (value.parse::<u32>().unwrap() / n).to_string(),
+            Button::Replace(from, to) => value.replace(*from, &to.to_string()),
+            Button::Oct => format!("{:o}", value.parse::<u32>().unwrap()),
+            Button::Bksp => {
+                let mut chars = value.chars();
+                chars.next_back();
+                match chars.as_str() {
+                    "" => "0".to_owned(),
+                    s => s.to_owned(),
+                }
             }
         }
     }
 }
 
 fn is_useful_button(button: &Button, value: &str) -> bool {
-    let res = apply_button(button, value);
+    let res = button.apply(value);
     res != "0" || res == value
 }
 
 fn apply_buttons_a(
-    buttons: &Vec<Button>,
+    buttons: &[Button],
     value: &str,
     press_count: usize,
-    reachable: &mut Vec<u32>,
+    reachable: &mut HashSet<u32>,
 ) {
     if press_count == 3 {
         let value = value.parse::<u32>().unwrap();
-        if !reachable.contains(&value) {
-            reachable.push(value);
-        }
+        reachable.insert(value);
         return;
     }
     for button in buttons {
         if is_useful_button(button, value) {
-            apply_buttons_a(
-                buttons,
-                &apply_button(button, value),
-                press_count + 1,
-                reachable,
-            );
+            apply_buttons_a(buttons, &button.apply(value), press_count + 1, reachable);
         }
     }
 }
 
-fn apply_buttons_b(buttons: &Vec<Button>, value: &str, reachable: &mut Vec<u32>) {
+fn apply_buttons_b(buttons: &[Button], value: &str, reachable: &mut HashSet<u32>) {
     let value = value.parse::<u32>().unwrap();
-    if reachable.contains(&value) {
+    if !reachable.insert(value) {
         return;
     }
-    reachable.push(value);
+
     for button in buttons {
         if is_useful_button(button, &value.to_string()) {
-            let mut res = apply_button(button, &value.to_string());
+            let mut res = button.apply(&value.to_string());
             if res.len() > 4 {
                 res = value.to_string();
             }
@@ -140,31 +138,31 @@ fn apply_buttons_b(buttons: &Vec<Button>, value: &str, reachable: &mut Vec<u32>)
     }
 }
 
-fn solve_a(buttons: &Vec<Button>) -> io::Result<u32> {
-    let mut reachable: Vec<u32> = Vec::new();
-    reachable.push(0);
+fn solve_a(buttons: &[Button]) -> u32 {
+    let mut reachable: HashSet<u32> = HashSet::new();
+    reachable.insert(0);
     apply_buttons_a(buttons, "0", 0, &mut reachable);
-    Ok(reachable.iter().sum::<u32>())
+    reachable.iter().sum::<u32>()
 }
 
-fn solve_b(buttons: &Vec<Button>) -> io::Result<u32> {
-    let mut reachable: Vec<u32> = Vec::new();
+fn solve_b(buttons: &[Button]) -> u32 {
+    let mut reachable: HashSet<u32> = HashSet::new();
     apply_buttons_b(buttons, "0", &mut reachable);
-    Ok(reachable.iter().sum::<u32>())
+    reachable.iter().sum::<u32>()
 }
 
 fn a() -> io::Result<()> {
     let test = "[9] [*9] [/2] [1->9] [oct] [bksp]";
     let parsed = parse_line(test).map_err(io::Error::other)?;
-    println!("{:?}", parsed);
-    let actual = solve_a(&parsed)?;
+    println!("{parsed:?}");
+    let actual = solve_a(&parsed);
     let expected = 4268;
     assert_eq!(actual, expected);
 
     let lines = read_file("input.txt")?;
     let parsed = parse_line(&lines[0]).map_err(io::Error::other)?;
-    let result = solve_a(&parsed)?;
-    println!("{}", result);
+    let result = solve_a(&parsed);
+    println!("{result}");
 
     Ok(())
 }
@@ -172,15 +170,15 @@ fn a() -> io::Result<()> {
 fn b() -> io::Result<()> {
     let test = "[9] [*9] [/2] [1->9] [oct] [bksp]";
     let parsed = parse_line(test).map_err(io::Error::other)?;
-    println!("{:?}", parsed);
-    let actual = solve_b(&parsed)?;
-    let expected = 35332647;
+    println!("{parsed:?}");
+    let actual = solve_b(&parsed);
+    let expected = 35_332_647;
     assert_eq!(actual, expected);
 
     let lines = read_file("input.txt")?;
     let parsed = parse_line(&lines[0]).map_err(io::Error::other)?;
-    let result = solve_b(&parsed)?;
-    println!("{}", result);
+    let result = solve_b(&parsed);
+    println!("{result}");
 
     Ok(())
 }
