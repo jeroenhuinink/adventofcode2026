@@ -1,9 +1,11 @@
-use std::fs::File;
+use std::fs::{File, read_to_string};
 use std::io::{self, BufRead};
 
 fn read_file(path: &str) -> io::Result<Vec<String>> {
-    let file = File::open(path)?;
-    io::BufReader::new(file).lines().collect()
+    Ok(read_to_string(path)?
+        .lines()
+        .map(|s| s.to_string())
+        .collect())
 }
 
 fn parse_lines(lines: &[String]) -> Vec<Vec<bool>> {
@@ -29,7 +31,7 @@ fn a() -> io::Result<()> {
 
     let lines = read_file("input.txt")?;
     let result = solve_a(&parse_lines(&lines))?;
-    println!("{}", result);
+    println!("A: {}", result);
 
     Ok(())
 }
@@ -39,7 +41,7 @@ fn b() -> io::Result<()> {
 
     let lines = read_file("input.txt")?;
     let result = solve_b(&parse_lines(&lines))?;
-    println!("{}", result);
+    println!("B: {}", result);
 
     Ok(())
 }
