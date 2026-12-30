@@ -1,81 +1,60 @@
-use std::collections::BTreeSet;
-use std::fs::File;
-use std::io::{self, BufRead}; // or HashSet
+use std::fs::read_to_string;
+use std::io;
 
 fn read_file(path: &str) -> io::Result<Vec<String>> {
-    let file = File::open(path)?;
-    io::BufReader::new(file).lines().collect()
+    Ok(read_to_string(path)?
+        .lines()
+        .map(|s| s.to_string())
+        .collect())
 }
 
-fn equals_or_question(b: char, p: char) -> bool {
-    b == p || b == '?'
-}
+fn fits(barcode: &str, len: usize) -> bool {
+    for i in 0..barcode.len().min(len) {
+        let nth_chars = barcode
+            .chars()
+            .skip(i)
+            .step_by(len)
+            .filter(|c| c != &'?')
+            .collect::<Vec<char>>();
 
-fn matches(barcode: &str, pattern: &str) -> bool {
-    barcode
-        .chars()
-        .zip(pattern.chars().cycle())
-        .all(|(b, p)| equals_or_question(b, p))
-}
-
-fn tokens(s: &str) -> Vec<&str> {
-    let b = s.as_bytes();
-    let mut out = Vec::new();
-    let mut start = 0;
-    for i in 1..=b.len() {
-        if i == b.len() || (b[i] == b'?') != (b[i - 1] == b'?') {
-            out.push(&s[start..i]);
-            start = i;
+        if !nth_chars.iter().all(|&c| c == '?' || c == nth_chars[0]) {
+            return false;
         }
     }
-    out
+    true
 }
 
-fn find_minimum_number_of_instructions(barcode: &str) -> usize {
-    let unique: BTreeSet<char> = barcode
-        .chars()
-        .filter(|c| c.is_ascii_alphabetic())
-        .filter(|c| *c != '?')
-        .collect();
-    println!("{:?}", unique);
-    let tokenized = tokens(barcode);
-    println!("{:?}", tokenized);
-    for _ in 1..barcode.len() {
-        let pattern: String = unique.iter().collect();
-        if matches(barcode, &pattern) {
-            return pattern.len();
-        }
+fn find_minimum_number_of_instructions(barcode: &str, len: usize) -> usize {
+    if !fits(barcode, len) {
+        return find_minimum_number_of_instructions(barcode, len + 1);
     }
 
-    barcode.len()
+    len
 }
 
-fn solve_a<S: AsRef<str>>(barcodes: &[S]) -> io::Result<usize> {
+fn solve_a(barcodes: &[String]) -> io::Result<usize> {
     let mut sum = 0;
     for barcode in barcodes {
-        sum += find_minimum_number_of_instructions(barcode.as_ref());
+        sum += find_minimum_number_of_instructions(barcode, 1);
     }
     Ok(sum)
 }
 
-fn solve_b<S: AsRef<str>>(barcodes: &[S]) -> io::Result<usize> {
-    Ok(0)
+fn solve_b(barcodes: &str) -> io::Result<usize> {
+    Ok(find_minimum_number_of_instructions(barcodes, 1))
 }
 
 fn a() -> io::Result<()> {
-    assert_eq!(
-        solve_a(
-            &"rgbrgbrgbr
+    let lines = "rgbrgbrgbr
 ?rv
 o??v???y
 ??bg?v??
 ??b?????
 ???"
-            .lines()
-            .collect::<Vec<_>>()
-        )?,
-        16
-    );
+    .lines()
+    .map(|s| s.to_string())
+    .collect::<Vec<_>>();
+    assert_eq!(solve_a(&lines)?, 16);
 
     let lines = read_file("input.txt")?;
     let result = solve_a(&lines)?;
@@ -88,7 +67,7 @@ fn b() -> io::Result<()> {
     assert_eq!(0, 0);
 
     let lines = read_file("input.txt")?;
-    let result = solve_b(&lines)?;
+    let result = solve_b(&lines.join(""))?;
     println!("{}", result);
 
     Ok(())
